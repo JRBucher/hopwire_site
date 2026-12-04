@@ -29,7 +29,7 @@ if (session) {
         if (!loaded[name]) {
             loaded[name] = true;
             if (name === "overview") loadOverview();
-            if (name === "events") loadEvents();
+            if (name === "events") { loadEvents(); loadEventbriteStatus(); }
             if (name === "specials") loadSpecials();
             if (name === "releases") loadReleases();
             if (name === "analytics") loadAnalytics();
@@ -476,6 +476,77 @@ if (session) {
             HW.showAlert(eventAlert, err.message);
         }
     }
+
+    // ── EVENTS: Eventbrite import ────────────────────────────────────────────
+    // Connect sends the owner through Eventbrite's OAuth screen and back to
+    // dashboard.html?eventbrite=connected|error (handled at the bottom of this
+    // file). Sync pulls every upcoming Eventbrite event into HopWire; re-running
+    // it updates already-imported events instead of duplicating them.
+    const ebCard = document.getElementById("eventbrite-card");
+    const ebStatus = document.getElementById("eventbrite-status");
+    const ebConnectBtn = document.getElementById("eventbrite-connect-btn");
+    const ebSyncBtn = document.getElementById("eventbrite-sync-btn");
+    const ebDisconnectBtn = document.getElementById("eventbrite-disconnect-btn");
+
+    async function loadEventbriteStatus() {
+        try {
+            const s = await HW.apiJson(`/auth/eventbrite/status?breweryId=${breweryId}`);
+            // Hide the card entirely until the server has Eventbrite credentials.
+            ebCard.hidden = !s.configured && !s.connected;
+            ebConnectBtn.hidden = s.connected;
+            ebSyncBtn.hidden = !s.connected;
+            ebDisconnectBtn.hidden = !s.connected;
+            if (s.connected) {
+                const who = s.accountName || s.accountEmail || "your Eventbrite account";
+                const last = s.lastSyncedUtc
+                    ? `Last synced ${new Date(s.lastSyncedUtc + "Z").toLocaleString()}.`
+                    : "Not synced yet.";
+                ebStatus.textContent = `Connected as ${who}. ${last}`;
+            } else {
+                ebStatus.textContent = "Import your upcoming Eventbrite events so they show up in HopWire.";
+            }
+        } catch {
+            ebCard.hidden = true;
+        }
+    }
+
+    ebConnectBtn.addEventListener("click", async () => {
+        ebConnectBtn.disabled = true;
+        try {
+            const { url } = await HW.apiJson(`/auth/eventbrite/start?breweryId=${breweryId}`, { method: "POST" });
+            window.location.href = url;
+        } catch (err) {
+            HW.showAlert(eventAlert, err.message);
+            ebConnectBtn.disabled = false;
+        }
+    });
+
+    async function syncEventbrite() {
+        ebSyncBtn.disabled = true;
+        ebSyncBtn.textContent = "Syncing…";
+        try {
+            const r = await HW.apiJson(`/auth/eventbrite/sync?breweryId=${breweryId}`, { method: "POST" });
+            HW.showAlert(eventAlert, r.message, "success");
+            loadEvents();
+        } catch (err) {
+            HW.showAlert(eventAlert, err.message);
+        } finally {
+            ebSyncBtn.disabled = false;
+            ebSyncBtn.textContent = "Sync now";
+            loadEventbriteStatus();
+        }
+    }
+    ebSyncBtn.addEventListener("click", syncEventbrite);
+
+    ebDisconnectBtn.addEventListener("click", async () => {
+        if (!confirm("Disconnect Eventbrite? Events already imported will stay on HopWire.")) return;
+        try {
+            await HW.apiJson(`/auth/eventbrite?breweryId=${breweryId}`, { method: "DELETE" });
+            loadEventbriteStatus();
+        } catch (err) {
+            HW.showAlert(eventAlert, err.message);
+        }
+    });
 
     eventForm.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -1690,7 +1761,21 @@ if (session) {
         }
     });
 
-    // Kick off with the overview tab.
-    loadOverview();
-    loaded.overview = true;
+    // Returning from Eventbrite's OAuth screen: open the Events tab, run the
+    // first import straight away, and strip the query string so a refresh
+    // doesn't repeat it.
+    const ebResult = new URLSearchParams(window.location.search).get("eventbrite");
+    if (ebResult) {
+        history.replaceState(null, "", window.location.pathname);
+        showView("events");
+        if (ebResult === "connected") {
+            syncEventbrite();
+        } else {
+            HW.showAlert(eventAlert, "Couldn't connect Eventbrite. Please try again.");
+        }
+    } else {
+        // Kick off with the overview tab.
+        loadOverview();
+        loaded.overview = true;
+    }
 }

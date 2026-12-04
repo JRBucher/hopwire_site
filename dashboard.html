@@ -74,6 +74,20 @@
                     <div><h1>Events</h1><p>Trivia nights, live music, tap takeovers — anything on the calendar.</p></div>
                 </div>
                 <div class="alert" id="events-alert"></div>
+                <div class="card" id="eventbrite-card" style="margin-bottom:28px;" hidden>
+                    <div class="section-card-head">
+                        <div class="section-icon icon-green">EB</div>
+                        <div>
+                            <h2 style="font-size:1rem;">Eventbrite</h2>
+                            <p class="hint" id="eventbrite-status">Import your upcoming Eventbrite events so they show up in HopWire.</p>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button type="button" class="btn-pill primary" id="eventbrite-connect-btn">Connect Eventbrite</button>
+                        <button type="button" class="btn-pill primary" id="eventbrite-sync-btn" hidden>Sync now</button>
+                        <button type="button" class="btn-pill outline" id="eventbrite-disconnect-btn" hidden>Disconnect</button>
+                    </div>
+                </div>
                 <div class="card" style="margin-bottom:28px;">
                     <div class="section-card-head">
                         <div class="section-icon icon-blue">+</div>
