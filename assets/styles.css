@@ -204,48 +204,6 @@ body.dash-body {
     gap: 4px;
     overflow-y: auto;
 }
-.location-switcher { position: relative; padding: 0 12px 18px; }
-.location-switcher-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #fff;
-    font-size: 0.8rem;
-    font-weight: 600;
-    padding: 8px 10px;
-    border-radius: 8px;
-    cursor: pointer;
-}
-.location-switcher-btn:hover { background: rgba(255, 255, 255, 0.14); }
-.location-switcher-btn span#location-switcher-current {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.location-switcher-btn .chev { color: #b9b7c9; font-size: 0.75rem; flex-shrink: 0; }
-.location-switcher-menu {
-    position: absolute;
-    top: 100%;
-    left: 12px;
-    right: 12px;
-    margin-top: 4px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: 0 12px 28px -18px rgba(22, 22, 26, 0.5);
-    z-index: 20;
-    max-height: 260px;
-    overflow-y: auto;
-}
-.location-switcher-item { padding: 10px 14px; cursor: pointer; }
-.location-switcher-item:hover { background: var(--accent-soft); }
-.location-switcher-item.active { background: var(--accent-soft); }
-.location-switcher-item .name { font-size: 0.88rem; font-weight: 600; color: var(--ink); }
-.location-switcher-item .nickname { font-size: 0.76rem; color: var(--muted); margin-top: 1px; }
 .dash-nav-item {
     display: flex;
     align-items: center;
@@ -427,6 +385,20 @@ body.dash-body {
     text-align: left;
 }
 .series-header:hover { background: #ebe5fb; }
+/* Events: header + "Delete all" share one tinted row. */
+.series-head-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--accent-soft);
+    padding-right: 14px;
+}
+.series-head-row .series-header { flex: 1; min-width: 0; }
+.series-delete-all { flex-shrink: 0; }
+@media (max-width: 560px) {
+    .series-head-row { flex-wrap: wrap; padding: 0 14px 12px 0; }
+    .series-delete-all { margin-left: 18px; }
+}
 .series-icon {
     flex: 0 0 38px; width: 38px; height: 38px; border-radius: 10px;
     background: #fff; color: var(--accent);

@@ -343,16 +343,21 @@ if (session) {
         const nextLabel = isPast
             ? `most recent ${formatDate(first.startAt)}`
             : `next ${formatDateTimeRange(first.startAt, first.endAt)}`;
+        const ids = group.items.map(ev => ev.id).join(",");
         return `
             <div class="series-group">
-                <button type="button" class="series-header" aria-expanded="false">
-                    <span class="series-icon">↻</span>
-                    <span class="series-info">
-                        <span class="series-title">${escapeHtml(group.title)}</span>
-                        <span class="series-meta">${count} ${isPast ? "past" : "upcoming"} · ${nextLabel}</span>
-                    </span>
-                    <span class="series-chevron">⌄</span>
-                </button>
+                <div class="series-head-row">
+                    <button type="button" class="series-header" aria-expanded="false">
+                        <span class="series-icon">↻</span>
+                        <span class="series-info">
+                            <span class="series-title">${escapeHtml(group.title)}</span>
+                            <span class="series-meta">${count} ${isPast ? "past" : "upcoming"} · ${nextLabel}</span>
+                        </span>
+                        <span class="series-chevron">⌄</span>
+                    </button>
+                    <button type="button" class="btn-pill danger series-delete-all" data-ids="${ids}"
+                            data-title="${escapeHtml(group.title)}">Delete all ${count}</button>
+                </div>
                 <div class="series-body" hidden>
                     ${group.items.map(ev => renderEventRow(ev, isPast)).join("")}
                 </div>
@@ -365,7 +370,29 @@ if (session) {
             btn.addEventListener("click", () => {
                 const expanded = btn.getAttribute("aria-expanded") === "true";
                 btn.setAttribute("aria-expanded", String(!expanded));
-                btn.nextElementSibling.hidden = expanded;
+                btn.closest(".series-group").querySelector(".series-body").hidden = expanded;
+            });
+        });
+    }
+
+    // "Delete all N" on a recurring group: every date in it, one request.
+    function wireSeriesDeletes(container) {
+        container.querySelectorAll(".series-delete-all").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const ids = btn.dataset.ids.split(",").map(Number);
+                if (!confirm(`Delete all ${ids.length} "${btn.dataset.title}" events? This can't be undone.`)) return;
+                btn.disabled = true;
+                try {
+                    const r = await HW.apiJson(`/api/events/delete-many?breweryId=${breweryId}`, {
+                        method: "POST",
+                        body: JSON.stringify({ ids })
+                    });
+                    HW.showAlert(eventAlert, r.message, "success");
+                    loadEvents();
+                } catch (err) {
+                    HW.showAlert(eventAlert, err.message);
+                    btn.disabled = false;
+                }
             });
         });
     }
@@ -465,6 +492,7 @@ if (session) {
                 : `<div class="empty-state">Nothing on the calendar yet — post your first event above.</div>`;
             upcomingEl.querySelectorAll(".item-row").forEach(row => wireEventRow(row, events));
             wireSeriesToggles(upcomingEl);
+            wireSeriesDeletes(upcomingEl);
 
             const pastEl = document.getElementById("events-past-list");
             pastEl.innerHTML = past.length
@@ -472,6 +500,7 @@ if (session) {
                 : `<div class="empty-state">No past events yet.</div>`;
             pastEl.querySelectorAll(".item-row").forEach(row => wireEventRow(row, events));
             wireSeriesToggles(pastEl);
+            wireSeriesDeletes(pastEl);
         } catch (err) {
             HW.showAlert(eventAlert, err.message);
         }
@@ -480,35 +509,100 @@ if (session) {
     // ── EVENTS: Eventbrite import ────────────────────────────────────────────
     // Connect sends the owner through Eventbrite's OAuth screen and back to
     // dashboard.html?eventbrite=connected|error (handled at the bottom of this
-    // file). Sync pulls every upcoming Eventbrite event into HopWire; re-running
-    // it updates already-imported events instead of duplicating them.
+    // file). An Eventbrite account can belong to several organizations, so the
+    // owner picks one before the first sync (the server auto-picks when there's
+    // only one). Sync pulls that organization's upcoming events into HopWire;
+    // re-running it updates already-imported events instead of duplicating them.
     const ebCard = document.getElementById("eventbrite-card");
     const ebStatus = document.getElementById("eventbrite-status");
     const ebConnectBtn = document.getElementById("eventbrite-connect-btn");
     const ebSyncBtn = document.getElementById("eventbrite-sync-btn");
     const ebDisconnectBtn = document.getElementById("eventbrite-disconnect-btn");
+    const ebOrgField = document.getElementById("eventbrite-org-field");
+    const ebOrgSelect = document.getElementById("eventbrite-org");
+    const ebOrgSaveBtn = document.getElementById("eventbrite-org-save-btn");
+    const ebOrgChangeBtn = document.getElementById("eventbrite-org-change-btn");
 
+    // Returns the status so the OAuth return handler can decide whether to sync.
     async function loadEventbriteStatus() {
         try {
             const s = await HW.apiJson(`/auth/eventbrite/status?breweryId=${breweryId}`);
             // Hide the card entirely until the server has Eventbrite credentials.
             ebCard.hidden = !s.configured && !s.connected;
-            ebConnectBtn.hidden = s.connected;
-            ebSyncBtn.hidden = !s.connected;
+            ebConnectBtn.hidden = s.connected && !s.needsReconnect;
             ebDisconnectBtn.hidden = !s.connected;
-            if (s.connected) {
+            if (s.connected && s.needsReconnect) {
+                // Token stopped working: nightly sync is paused until they reconnect.
+                ebStatus.textContent = "Your Eventbrite connection stopped working, so new events aren't coming in. Reconnect to resume syncing.";
+                ebConnectBtn.textContent = "Reconnect Eventbrite";
+                ebOrgField.hidden = true;
+                ebOrgSaveBtn.hidden = true;
+                ebOrgChangeBtn.hidden = true;
+                ebSyncBtn.hidden = true;
+            } else if (s.connected) {
                 const who = s.accountName || s.accountEmail || "your Eventbrite account";
-                const last = s.lastSyncedUtc
-                    ? `Last synced ${new Date(s.lastSyncedUtc + "Z").toLocaleString()}.`
-                    : "Not synced yet.";
-                ebStatus.textContent = `Connected as ${who}. ${last}`;
+                if (s.organizationId) {
+                    const last = s.lastSyncedUtc
+                        ? `Last synced ${new Date(s.lastSyncedUtc + "Z").toLocaleString()}.`
+                        : "Not synced yet.";
+                    ebStatus.textContent = `Connected as ${who}, importing from ${s.organizationName || "your organization"}. ${last}`;
+                    hideOrgPicker();
+                } else {
+                    ebStatus.textContent = `Connected as ${who}. Choose which organization to import events from.`;
+                    showOrgPicker();
+                }
             } else {
                 ebStatus.textContent = "Import your upcoming Eventbrite events so they show up in HopWire.";
+                ebConnectBtn.textContent = "Connect Eventbrite";
+                ebOrgField.hidden = true;
+                ebOrgSaveBtn.hidden = true;
+                ebOrgChangeBtn.hidden = true;
+                ebSyncBtn.hidden = true;
             }
+            return s;
         } catch {
             ebCard.hidden = true;
+            return null;
         }
     }
+
+    function hideOrgPicker() {
+        ebOrgField.hidden = true;
+        ebOrgSaveBtn.hidden = true;
+        ebOrgChangeBtn.hidden = false;
+        ebSyncBtn.hidden = false;
+    }
+
+    async function showOrgPicker() {
+        ebSyncBtn.hidden = true;
+        ebOrgChangeBtn.hidden = true;
+        try {
+            const r = await HW.apiJson(`/auth/eventbrite/organizations?breweryId=${breweryId}`);
+            ebOrgSelect.replaceChildren(...r.organizations.map(o => new Option(o.name, o.id, false, o.id === r.selectedId)));
+            ebOrgField.hidden = false;
+            ebOrgSaveBtn.hidden = false;
+        } catch (err) {
+            HW.showAlert(eventAlert, err.message);
+        }
+    }
+
+    ebOrgChangeBtn.addEventListener("click", showOrgPicker);
+
+    ebOrgSaveBtn.addEventListener("click", async () => {
+        ebOrgSaveBtn.disabled = true;
+        try {
+            await HW.apiJson(`/auth/eventbrite/organization?breweryId=${breweryId}`, {
+                method: "PUT",
+                body: JSON.stringify({ organizationId: ebOrgSelect.value })
+            });
+            hideOrgPicker();
+            syncEventbrite();
+        } catch (err) {
+            HW.showAlert(eventAlert, err.message);
+        } finally {
+            ebOrgSaveBtn.disabled = false;
+        }
+    });
 
     ebConnectBtn.addEventListener("click", async () => {
         ebConnectBtn.disabled = true;
@@ -1521,7 +1615,7 @@ if (session) {
             locationsMaxInput.min = status.ownedLocationCount || 1;
         }
 
-        refreshLocationSwitcher(status);
+        refreshNicknameField();
     }
 
     function refreshAccountStatus() {
@@ -1669,15 +1763,11 @@ if (session) {
         refreshAccountStatus();
     });
 
-    // ── LOCATION SWITCHER (sidebar — act as any of this account's locations) ─
-    // Only a parent account sees the dropdown (siblings can't switch between
-    // each other — see Authcontroller.SwitchLocation), but the nickname field
-    // on Profile is shown to any account that's part of a multi-location
-    // group, parent or child, since either one might want to label itself.
-    const locationSwitcher = document.getElementById("location-switcher");
-    const locationSwitcherBtn = document.getElementById("location-switcher-btn");
-    const locationSwitcherCurrent = document.getElementById("location-switcher-current");
-    const locationSwitcherMenu = document.getElementById("location-switcher-menu");
+    // ── LOCATION NICKNAME ────────────────────────────────────────────────────
+    // Each location logs in with its own account; there's no switching between
+    // locations from the dashboard. The nickname field on Profile is shown to
+    // any account that's part of a multi-location group, parent or child,
+    // since either one might want to label itself.
 
     // Best-effort city out of a free-typed street address (there's no separate
     // city/state column — see HopWire_API's breweries table). Addresses are
@@ -1693,83 +1783,28 @@ if (session) {
         return parts[0] || "";
     }
 
-    async function refreshLocationSwitcher(status) {
+    async function refreshNicknameField() {
         try {
             const locations = await HW.apiJson(`/api/breweries/${breweryId}/locations`);
             const isMultiLocation = Array.isArray(locations) && locations.length > 1;
 
             const breweryNicknameField = document.getElementById("brewery-nickname-field");
             if (breweryNicknameField) breweryNicknameField.style.display = isMultiLocation ? "flex" : "none";
-
-            if (!status.canSwitchLocations || !isMultiLocation) {
-                locationSwitcher.style.display = "none";
-                return;
-            }
-
-            const current = locations.find(loc => loc.breweryId === breweryId);
-            locationSwitcherCurrent.textContent = session.nickname
-                || (current && cityFromAddress(current.streetAddress))
-                || session.breweryName
-                || "Switch location";
-
-            locationSwitcherMenu.innerHTML = locations.map(loc => {
-                const subtitle = loc.locationNickname || cityFromAddress(loc.streetAddress);
-                return `
-                    <div class="location-switcher-item${loc.breweryId === breweryId ? " active" : ""}" data-id="${loc.breweryId}">
-                        <span class="name">${escapeHtml(loc.breweryName)}</span>${subtitle ? `<span class="nickname"> — ${escapeHtml(subtitle)}</span>` : ""}
-                    </div>
-                `;
-            }).join("");
-            locationSwitcher.style.display = "block";
         } catch (err) {
             console.error(err);
         }
     }
 
-    locationSwitcherBtn.addEventListener("click", () => {
-        locationSwitcherMenu.style.display = locationSwitcherMenu.style.display === "block" ? "none" : "block";
-    });
-
-    document.addEventListener("click", (e) => {
-        if (!locationSwitcher.contains(e.target)) locationSwitcherMenu.style.display = "none";
-    });
-
-    locationSwitcherMenu.addEventListener("click", async (e) => {
-        const item = e.target.closest(".location-switcher-item");
-        if (!item) return;
-        locationSwitcherMenu.style.display = "none";
-        const targetId = parseInt(item.dataset.id, 10);
-        if (targetId === breweryId) return;
-
-        try {
-            const result = await HW.apiJson(`/api/auth/switch-location`, {
-                method: "POST",
-                body: JSON.stringify({ breweryId: targetId })
-            });
-            HW.setSession({
-                token: result.token,
-                breweryId: result.breweryId,
-                breweryName: result.breweryName,
-                nickname: result.locationNickname || null,
-                email: session.email,
-                role: session.role,
-                actingAsAdmin: session.actingAsAdmin || false
-            });
-            window.location.reload();
-        } catch (err) {
-            console.error(err);
-        }
-    });
-
     // Returning from Eventbrite's OAuth screen: open the Events tab, run the
-    // first import straight away, and strip the query string so a refresh
-    // doesn't repeat it.
+    // first import straight away (or show the organization picker if the
+    // account has several), and strip the query string so a refresh doesn't
+    // repeat it.
     const ebResult = new URLSearchParams(window.location.search).get("eventbrite");
     if (ebResult) {
         history.replaceState(null, "", window.location.pathname);
         showView("events");
         if (ebResult === "connected") {
-            syncEventbrite();
+            loadEventbriteStatus().then(s => { if (s && s.organizationId) syncEventbrite(); });
         } else {
             HW.showAlert(eventAlert, "Couldn't connect Eventbrite. Please try again.");
         }

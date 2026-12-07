@@ -18,12 +18,6 @@
 
     <div class="dash-shell">
         <aside class="dash-sidebar">
-            <div class="location-switcher" id="location-switcher" style="display:none;">
-                <button type="button" class="location-switcher-btn" id="location-switcher-btn">
-                    <span id="location-switcher-current">Switch location</span><span class="chev">⌄</span>
-                </button>
-                <div class="location-switcher-menu" id="location-switcher-menu" style="display:none;"></div>
-            </div>
             <button class="dash-nav-item active" data-view="overview">Dashboard</button>
             <button class="dash-nav-item" data-view="events">Events</button>
             <button class="dash-nav-item" data-view="specials">Specials</button>
@@ -82,8 +76,15 @@
                             <p class="hint" id="eventbrite-status">Import your upcoming Eventbrite events so they show up in HopWire.</p>
                         </div>
                     </div>
+                    <div class="field" id="eventbrite-org-field" hidden>
+                        <label for="eventbrite-org">Eventbrite organization</label>
+                        <select id="eventbrite-org"></select>
+                        <span class="hint">Only events from this organization are imported. Pick the one that's your brewery.</span>
+                    </div>
                     <div style="display:flex; gap:10px; flex-wrap:wrap;">
                         <button type="button" class="btn-pill primary" id="eventbrite-connect-btn">Connect Eventbrite</button>
+                        <button type="button" class="btn-pill primary" id="eventbrite-org-save-btn" hidden>Save organization</button>
+                        <button type="button" class="btn-pill outline" id="eventbrite-org-change-btn" hidden>Change organization</button>
                         <button type="button" class="btn-pill primary" id="eventbrite-sync-btn" hidden>Sync now</button>
                         <button type="button" class="btn-pill outline" id="eventbrite-disconnect-btn" hidden>Disconnect</button>
                     </div>
